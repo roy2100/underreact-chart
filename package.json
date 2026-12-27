@@ -1,0 +1,26 @@
+{
+  "name": "underreact-chart",
+  "version": "0.1.0",
+  "type": "module",
+  "description": "Zero-dependency, reactive SVG chart component for underreact",
+  "exports": {
+    ".": "./src/index.ts",
+    "./svg": "./src/svg.ts"
+  },
+  "peerDependencies": {
+    "underreact": ">=0.3.0"
+  },
+  "scripts": {
+    "typecheck": "tsc --noEmit",
+    "test": "vitest run",
+    "test:watch": "vitest",
+    "verify": "pnpm run typecheck && pnpm test"
+  },
+  "devDependencies": {
+    "@types/node": "^26.6.12",
+    "happy-dom": "^21.0.4",
+    "typescript": "^5.9.3",
+    "underreact": "github:roy2100/underreact#main",
+    "vitest": "^5.1.2"
+  }
+}
