@@ -7,9 +7,6 @@
     ".": "./src/index.ts",
     "./svg": "./src/svg.ts"
   },
-  "peerDependencies": {
-    "underreact": ">=0.3.0"
-  },
   "scripts": {
     "typecheck": "tsc --noEmit",
     "test": "vitest run",
