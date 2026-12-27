@@ -9,6 +9,7 @@ import {
 import { jsx, type JSX } from "underreact/jsx-runtime";
 
 export type ChartCurve = "monotone" | "linear";
+export type XScaleMode = "index" | "linear";
 
 export interface LineSeries<T> {
   kind: "line";
@@ -17,10 +18,13 @@ export interface LineSeries<T> {
   color: string;
   colorHex?: string;
   strokeWidth?: number;
+  strokeDasharray?: string;
+  connectNulls?: boolean;
   areaOpacity?: number;
   curve?: ChartCurve;
   dot?: boolean | ((row: T, index: number) => { r?: number; fill: string } | null);
   activeDot?: { r?: number; fill?: string; stroke?: string; strokeWidth?: number } | false;
+  endLabel?: (row: T, index: number) => string | null;
   legend?: boolean;
 }
 
@@ -34,15 +38,16 @@ export interface RangeAreaSeries {
   legend?: boolean;
 }
 
-export interface StackedBarSeries {
+export interface StackedBarSeries<T = Record<string, unknown>> {
   kind: "bar";
   key: string;
   name: string;
-  fill: string;
+  fill: string | ((row: T, index: number) => string);
+  barProps?: (row: T, index: number) => Record<string, unknown> | undefined;
   legend?: boolean;
 }
 
-export type ChartSeries<T> = LineSeries<T> | RangeAreaSeries | StackedBarSeries;
+export type ChartSeries<T> = LineSeries<T> | RangeAreaSeries | StackedBarSeries<T>;
 
 export interface RefLine {
   y: number;
@@ -54,19 +59,34 @@ export interface RefLine {
   extendDomain?: boolean;
 }
 
+export interface RefArea {
+  x1?: number | string;
+  x2?: number | string;
+  y1?: number;
+  y2?: number;
+  fill: string;
+  opacity?: number;
+  stroke?: string;
+}
+
 export interface SvgChartProps<T extends Record<string, unknown>> {
   data: MaybeReactive<readonly T[]>;
   xKey: string;
+  width?: MaybeReactive<number | undefined>;
   height?: MaybeReactive<number | undefined>;
-  xTicks?: MaybeReactive<readonly string[] | undefined>;
+  xScale?: XScaleMode;
+  xDomain?: MaybeReactive<[number | "auto", number | "auto"] | undefined>;
+  xTicks?: MaybeReactive<readonly (string | number)[] | undefined>;
   xFormatter?: (val: string) => string;
   yDomain?: MaybeReactive<[number | "auto", number | "auto"] | undefined>;
   yTicks?: MaybeReactive<readonly number[] | undefined>;
   yFormatter?: (val: number) => string;
   yUnit?: string;
   yWidth?: number;
+  padRight?: number;
   series: MaybeReactive<readonly ChartSeries<T>[]>;
   refLines?: MaybeReactive<readonly RefLine[] | undefined>;
+  refAreas?: MaybeReactive<readonly RefArea[] | undefined>;
   showLegend?: MaybeReactive<boolean | undefined>;
   gridColor?: string;
   tickColor?: string;
@@ -76,6 +96,7 @@ export interface SvgChartProps<T extends Record<string, unknown>> {
   class?: MaybeReactive<string | undefined>;
   className?: MaybeReactive<string | undefined>;
   renderTooltip?: (row: T, index: number) => ChildValue | null;
+  onClick?: (row: T, index: number, e: MouseEvent) => void;
 }
 
 const DEFAULT_HEIGHT = 220;
@@ -254,49 +275,57 @@ export function SvgChart<T extends Record<string, unknown>>(
     const data = read(props.data);
     const series = read(props.series);
     const height = read(props.height) ?? DEFAULT_HEIGHT;
+    const xScale = props.xScale ?? "index";
+    const xDomain = read(props.xDomain);
     const xTicks = read(props.xTicks);
     const yDomain = read(props.yDomain);
     const propYTicks = read(props.yTicks);
     const refLines = read(props.refLines);
+    const refAreas = read(props.refAreas);
     const showLegend = read(props.showLegend);
 
     const n = data.length;
-    const barSeries = series.filter((s): s is StackedBarSeries => s.kind === "bar");
+    const barSeries = series.filter((s): s is StackedBarSeries<T> => s.kind === "bar");
     const isBarChart = barSeries.length > 0;
 
     let dataMin = Infinity;
     let dataMax = -Infinity;
     if (isBarChart) {
-      dataMin = 0;
       for (const row of data) {
-        let sum = 0;
+        let posSum = 0;
+        let negSum = 0;
         let hasAny = false;
         for (const s of barSeries) {
           const v = numVal(row[s.key]);
           if (v != null) {
-            sum += v;
             hasAny = true;
+            if (v >= 0) posSum += v;
+            else negSum += v;
           }
         }
-        if (hasAny && sum > dataMax) dataMax = sum;
+        if (hasAny) {
+          if (0 < dataMin) dataMin = 0;
+          if (0 > dataMax) dataMax = 0;
+          if (negSum < dataMin) dataMin = negSum;
+          if (posSum > dataMax) dataMax = posSum;
+        }
       }
-    } else {
-      for (const row of data) {
-        for (const s of series) {
-          if (s.kind === "line") {
-            const v = numVal(row[s.key]);
-            if (v != null) {
-              if (v < dataMin) dataMin = v;
-              if (v > dataMax) dataMax = v;
-            }
-          } else if (s.kind === "range") {
-            const rng = row[s.key];
-            if (Array.isArray(rng) && rng.length === 2) {
-              const lo = numVal(rng[0]);
-              const hi = numVal(rng[1]);
-              if (lo != null && lo < dataMin) dataMin = lo;
-              if (hi != null && hi > dataMax) dataMax = hi;
-            }
+    }
+    for (const row of data) {
+      for (const s of series) {
+        if (s.kind === "line") {
+          const v = numVal(row[s.key]);
+          if (v != null) {
+            if (v < dataMin) dataMin = v;
+            if (v > dataMax) dataMax = v;
+          }
+        } else if (s.kind === "range") {
+          const rng = row[s.key];
+          if (Array.isArray(rng) && rng.length === 2) {
+            const lo = numVal(rng[0]);
+            const hi = numVal(rng[1]);
+            if (lo != null && lo < dataMin) dataMin = lo;
+            if (hi != null && hi > dataMax) dataMax = hi;
           }
         }
       }
@@ -339,9 +368,34 @@ export function SvgChart<T extends Record<string, unknown>>(
     const padLeft = props.yWidth ?? Math.min(82, Math.max(40, maxYLabelLen * 7 + 12));
 
     const xVals = data.map((d) => String(d[props.xKey] ?? ""));
+    const xNums =
+      xScale === "linear" ? data.map((d) => numVal(d[props.xKey])) : [];
+    let xMin = Infinity;
+    let xMax = -Infinity;
+    if (xScale === "linear") {
+      for (const xv of xNums) {
+        if (xv != null) {
+          if (xv < xMin) xMin = xv;
+          if (xv > xMax) xMax = xv;
+        }
+      }
+      if (!Number.isFinite(xMin) || !Number.isFinite(xMax)) {
+        xMin = 0;
+        xMax = 1;
+      }
+      if (typeof xDomain?.[0] === "number") xMin = xDomain[0];
+      if (typeof xDomain?.[1] === "number") xMax = xDomain[1];
+    }
+
     const tickIndices: number[] = [];
-    if (xTicks && xTicks.length > 0) {
-      const tickSet = new Set(xTicks);
+    const linearXTicks: number[] = [];
+    if (xScale === "linear" && xTicks && xTicks.length > 0) {
+      for (const tk of xTicks) {
+        const num = typeof tk === "number" ? tk : Number(tk);
+        if (Number.isFinite(num)) linearXTicks.push(num);
+      }
+    } else if (xTicks && xTicks.length > 0) {
+      const tickSet = new Set(xTicks.map((t) => String(t)));
       const seen = new Set<string>();
       for (let i = 0; i < n; i += 1) {
         const val = xVals[i];
@@ -367,7 +421,14 @@ export function SvgChart<T extends Record<string, unknown>>(
           .filter((s) => s.legend !== false)
           .map((s) => ({
             label: s.name ?? s.key,
-            color: s.kind === "bar" ? s.fill : s.kind === "range" ? s.colorHex : s.color,
+            color:
+              s.kind === "bar"
+                ? typeof s.fill === "function"
+                  ? (n > 0 ? s.fill(data[0], 0) : tickColor)
+                  : s.fill
+                : s.kind === "range"
+                  ? s.colorHex
+                  : s.color,
             isBand: s.kind === "range",
           }))
       : [];
@@ -379,18 +440,24 @@ export function SvgChart<T extends Record<string, unknown>>(
       barSeries,
       isBarChart,
       height,
+      xScale,
+      xNums,
+      xMin,
+      xMax,
       yMin,
       yMax,
       yTicks,
       padLeft,
       xVals,
       tickIndices,
+      linearXTicks,
       refLines,
+      refAreas,
       legendItems,
     };
   });
 
-  const padRight = 24;
+  const padRight = props.padRight ?? 24;
   const padTop = 10;
   const padBottom = 26;
 
@@ -400,7 +467,8 @@ export function SvgChart<T extends Record<string, unknown>>(
     style: { position: "relative", width: "100%", minWidth: "0", userSelect: "none" },
     children: [
       () => {
-        const w = widthSig.get();
+        const fixedW = read(props.width);
+        const w = typeof fixedW === "number" && fixedW > 0 ? fixedW : widthSig.get();
         const st = chartState.get();
         const {
           data,
@@ -409,13 +477,19 @@ export function SvgChart<T extends Record<string, unknown>>(
           barSeries,
           isBarChart,
           height,
+          xScale,
+          xNums,
+          xMin,
+          xMax,
           yMin,
           yMax,
           yTicks,
           padLeft,
           xVals,
           tickIndices,
+          linearXTicks,
           refLines,
+          refAreas,
         } = st;
 
         if (w <= 0) {
@@ -424,8 +498,18 @@ export function SvgChart<T extends Record<string, unknown>>(
         const plotW = Math.max(10, w - padLeft - padRight);
         const plotH = Math.max(10, height - padTop - padBottom);
         const ySpan = yMax - yMin || 1;
+        const xSpan = xMax - xMin || 1;
+
+        const xAtVal = (v: number) => {
+          if (xMax === xMin) return padLeft + plotW / 2;
+          return padLeft + ((v - xMin) / xSpan) * plotW;
+        };
 
         const xAt = (i: number) => {
+          if (xScale === "linear") {
+            const xv = xNums[i];
+            return xv != null ? xAtVal(xv) : padLeft;
+          }
           if (isBarChart) {
             const slot = plotW / Math.max(1, n);
             return padLeft + slot * (i + 0.5);
@@ -437,13 +521,28 @@ export function SvgChart<T extends Record<string, unknown>>(
         const yAt = (v: number) => padTop + (1 - (v - yMin) / ySpan) * plotH;
         const baselineY = padTop + plotH;
 
-        const updateHoverFromClientX = (svgEl: SVGSVGElement, clientX: number) => {
-          if (n === 0) return;
+        const resolveIndexFromClientX = (
+          svgEl: SVGSVGElement,
+          clientX: number,
+        ): number | null => {
+          if (n === 0) return null;
           const rect = svgEl.getBoundingClientRect();
           const mx = clientX - rect.left;
           if (mx < padLeft - 8 || mx > padLeft + plotW + 8) {
-            hoverIdx.set(null);
-            return;
+            return null;
+          }
+          if (xScale === "linear") {
+            let bestIdx = -1;
+            let bestDist = Infinity;
+            for (let i = 0; i < n; i += 1) {
+              if (xNums[i] == null) continue;
+              const dist = Math.abs(xAt(i) - mx);
+              if (dist < bestDist) {
+                bestDist = dist;
+                bestIdx = i;
+              }
+            }
+            return bestIdx >= 0 ? bestIdx : null;
           }
           let idx: number;
           if (isBarChart) {
@@ -454,12 +553,25 @@ export function SvgChart<T extends Record<string, unknown>>(
           } else {
             idx = Math.round(((mx - padLeft) / plotW) * (n - 1));
           }
-          hoverIdx.set(Math.max(0, Math.min(n - 1, idx)));
+          return Math.max(0, Math.min(n - 1, idx));
+        };
+
+        const updateHoverFromClientX = (svgEl: SVGSVGElement, clientX: number) => {
+          hoverIdx.set(resolveIndexFromClientX(svgEl, clientX));
         };
 
         const onMouseMove = (e: MouseEvent) => {
           updateHoverFromClientX(e.currentTarget as SVGSVGElement, e.clientX);
         };
+
+        const onSvgClick = props.onClick
+          ? (e: MouseEvent) => {
+              const idx = resolveIndexFromClientX(e.currentTarget as SVGSVGElement, e.clientX);
+              if (idx != null) {
+                props.onClick!(data[idx], idx, e);
+              }
+            }
+          : undefined;
 
         const onTouch = (e: TouchEvent) => {
           const touch = e.touches[0];
@@ -532,17 +644,71 @@ export function SvgChart<T extends Record<string, unknown>>(
           });
         });
 
-        const xTickNodes = tickIndices.map((i) => {
-          const label = props.xFormatter ? props.xFormatter(xVals[i]) : xVals[i];
-          return jsx("text", {
-            x: xAt(i),
-            y: height - 6,
-            "text-anchor": "middle",
-            "font-size": "12",
-            fill: tickColor,
-            className: tickClass,
-            style: { fontVariantNumeric: "tabular-nums" },
-            children: label,
+        const xTickNodes =
+          linearXTicks.length > 0
+            ? linearXTicks
+                .filter((v) => v >= xMin - 1e-6 && v <= xMax + 1e-6)
+                .map((v) => {
+                  const raw = String(v);
+                  const label = props.xFormatter ? props.xFormatter(raw) : raw;
+                  return jsx("text", {
+                    x: xAtVal(v),
+                    y: height - 6,
+                    "text-anchor": "middle",
+                    "font-size": "12",
+                    fill: tickColor,
+                    className: tickClass,
+                    style: { fontVariantNumeric: "tabular-nums" },
+                    children: label,
+                  });
+                })
+            : tickIndices.map((i) => {
+                const label = props.xFormatter ? props.xFormatter(xVals[i]) : xVals[i];
+                return jsx("text", {
+                  x: xAt(i),
+                  y: height - 6,
+                  "text-anchor": "middle",
+                  "font-size": "12",
+                  fill: tickColor,
+                  className: tickClass,
+                  style: { fontVariantNumeric: "tabular-nums" },
+                  children: label,
+                });
+              });
+
+        const refAreaNodes = refAreas?.map((ra) => {
+          const rawY1 = ra.y1 ?? yMin;
+          const rawY2 = ra.y2 ?? yMax;
+          const loY = Math.max(yMin, Math.min(rawY1, rawY2));
+          const hiY = Math.min(yMax, Math.max(rawY1, rawY2));
+          if (hiY <= loY) return null;
+
+          const resolveX = (v: number | string | undefined, fallback: number): number => {
+            if (v === undefined) return fallback;
+            if (xScale === "linear") {
+              const num = typeof v === "number" ? v : Number(v);
+              return Number.isFinite(num) ? xAtVal(num) : fallback;
+            }
+            const idx = xVals.indexOf(String(v));
+            return idx >= 0 ? xAt(idx) : fallback;
+          };
+
+          const rawX1 = resolveX(ra.x1, padLeft);
+          const rawX2 = resolveX(ra.x2, padLeft + plotW);
+          const left = Math.max(padLeft, Math.min(rawX1, rawX2));
+          const right = Math.min(padLeft + plotW, Math.max(rawX1, rawX2));
+          if (right <= left) return null;
+
+          const top = yAt(hiY);
+          const bottom = yAt(loY);
+          return jsx("rect", {
+            x: left,
+            y: top,
+            width: right - left,
+            height: Math.max(0, bottom - top),
+            fill: ra.fill,
+            "fill-opacity": ra.opacity != null ? String(ra.opacity) : "0.2",
+            stroke: ra.stroke ?? "none",
           });
         });
 
@@ -598,22 +764,37 @@ export function SvgChart<T extends Record<string, unknown>>(
         const barNodes = isBarChart
           ? data.map((row, i) => {
               const cx = xAt(i);
-              let acc = 0;
+              let posAcc = 0;
+              let negAcc = 0;
               return jsx("g", {
                 children: barSeries.map((s) => {
                   const v = numVal(row[s.key]);
-                  if (!v || v <= 0) return null;
-                  const y1 = yAt(acc);
-                  acc += v;
-                  const y2 = yAt(acc);
-                  const h = Math.max(0, y1 - y2);
+                  if (v == null || v === 0) return null;
+                  let rectY: number;
+                  let h: number;
+                  if (v > 0) {
+                    const y1 = yAt(posAcc);
+                    posAcc += v;
+                    const y2 = yAt(posAcc);
+                    rectY = y2;
+                    h = Math.max(0, y1 - y2);
+                  } else {
+                    const y1 = yAt(negAcc);
+                    negAcc += v;
+                    const y2 = yAt(negAcc);
+                    rectY = y1;
+                    h = Math.max(0, y2 - y1);
+                  }
+                  const fill = typeof s.fill === "function" ? s.fill(row, i) : s.fill;
+                  const extra = s.barProps ? s.barProps(row, i) : undefined;
                   return jsx("rect", {
                     x: cx - barW / 2,
-                    y: y2,
+                    y: rectY,
                     width: barW,
                     height: h,
                     rx: "1.5",
-                    fill: s.fill,
+                    fill,
+                    ...extra,
                   });
                 }),
               });
@@ -655,7 +836,12 @@ export function SvgChart<T extends Record<string, unknown>>(
             const v = numVal(row[s.key]);
             return v == null ? null : { x: xAt(i), y: yAt(v) };
           });
-          const segs = splitSegments(pts);
+          const segs = s.connectNulls
+            ? (() => {
+                const valid = pts.filter((p): p is Pt => p !== null);
+                return valid.length ? [valid] : [];
+              })()
+            : splitSegments(pts);
           return jsx("g", {
             children: [
               s.areaOpacity
@@ -680,6 +866,7 @@ export function SvgChart<T extends Record<string, unknown>>(
                       fill: "none",
                       stroke: s.color,
                       "stroke-width": String(s.strokeWidth ?? 2),
+                      "stroke-dasharray": s.strokeDasharray,
                       "stroke-linecap": "round",
                       "stroke-linejoin": "round",
                     });
@@ -703,6 +890,22 @@ export function SvgChart<T extends Record<string, unknown>>(
                     return jsx("circle", { cx: p.x, cy: p.y, r: 3, fill, stroke: fill });
                   })
                 : null,
+              s.endLabel
+                ? pts.map((p, i) => {
+                    if (!p) return null;
+                    const text = s.endLabel!(data[i], i);
+                    if (text == null) return null;
+                    return jsx("text", {
+                      x: p.x + 6,
+                      y: p.y + 4,
+                      "font-size": "11",
+                      fill: s.colorHex ?? s.color,
+                      className: tickClass,
+                      style: { fontVariantNumeric: "tabular-nums" },
+                      children: text,
+                    });
+                  })
+                : null,
             ],
           });
         });
@@ -720,8 +923,10 @@ export function SvgChart<T extends Record<string, unknown>>(
               onTouchStart: onTouch,
               onTouchMove: onTouch,
               onTouchEnd: () => hoverIdx.set(null),
+              onClick: onSvgClick,
               children: [
                 jsx("defs", { children: defsChildren }),
+                refAreaNodes,
                 yGridNodes,
                 xTickNodes,
                 rangeNodes,

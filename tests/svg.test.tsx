@@ -386,4 +386,167 @@ describe("underreact-chart (SvgChart)", () => {
     expect(container.querySelector(".tip")?.textContent).toBe("Tue");
     unmount();
   });
+
+  it("renders immediately with fixed width prop without ResizeObserver", () => {
+    const container = document.createElement("div");
+    const unmount = mount(
+      container,
+      <SvgChart
+        width={600}
+        height={240}
+        data={[
+          { x: "A", v: 10 },
+          { x: "B", v: 20 },
+        ]}
+        xKey="x"
+        series={[{ kind: "line", key: "v", color: "#007AFF" }]}
+      />,
+    );
+
+    const svg = container.querySelector("svg")!;
+    expect(svg).not.toBeNull();
+    expect(svg.getAttribute("width")).toBe("600");
+    expect(svg.getAttribute("height")).toBe("240");
+    unmount();
+  });
+
+  it("supports linear xScale, numeric xTicks, and nearest-point hover/click", () => {
+    const container = document.createElement("div");
+    const clicked: Array<{ t: number; idx: number }> = [];
+    const unmount = mount(
+      container,
+      <SvgChart
+        width={500}
+        height={200}
+        xScale="linear"
+        xKey="t"
+        xTicks={[0, 50, 100]}
+        xFormatter={(v) => `T${v}`}
+        data={[
+          { t: 0, v: 10 },
+          { t: 20, v: 30 },
+          { t: 100, v: 90 },
+        ]}
+        series={[{ kind: "line", key: "v", color: "#007AFF", curve: "linear" }]}
+        renderTooltip={(row) => <div class="tip">{String(row.t)}</div>}
+        onClick={(row, idx) => clicked.push({ t: row.t, idx })}
+      />,
+    );
+
+    const svg = container.querySelector("svg")!;
+    const texts = [...svg.querySelectorAll("text")].map((t) => t.textContent);
+    expect(texts).toContain("T0");
+    expect(texts).toContain("T50");
+    expect(texts).toContain("T100");
+
+    svg.getBoundingClientRect = () =>
+      ({ left: 0, top: 0, width: 500, height: 200, right: 500, bottom: 200, x: 0, y: 0, toJSON() {} }) as DOMRect;
+    // Near t=20 (roughly 20% across plot)
+    svg.dispatchEvent(new MouseEvent("mousemove", { clientX: 130, bubbles: true }));
+    expect(container.querySelector(".tip")?.textContent).toBe("20");
+    svg.dispatchEvent(new MouseEvent("click", { clientX: 460, bubbles: true }));
+    expect(clicked).toEqual([{ t: 100, idx: 2 }]);
+    unmount();
+  });
+
+  it("supports composed bar + line, negative bars, dynamic fill, and barProps", () => {
+    const container = document.createElement("div");
+    const unmount = mount(
+      container,
+      <SvgChart
+        width={500}
+        height={220}
+        xKey="label"
+        data={[
+          { label: "Jan", pct: 4.5, blend: 6.0 },
+          { label: "Feb", pct: -3.2, blend: -1.5 },
+          { label: "Mar", pct: null, blend: 2.0 },
+        ]}
+        series={[
+          {
+            kind: "bar",
+            key: "pct",
+            name: "Net Worth",
+            fill: (row) => ((row.pct ?? 0) >= 0 ? "#00aa55" : "#dd3344"),
+            barProps: (row) => ({
+              "data-testid": "period-bar",
+              "aria-label": `${row.label}: ${row.pct}%`,
+            }),
+          },
+          {
+            kind: "line",
+            key: "blend",
+            name: "Blend",
+            color: "#8888ff",
+            strokeDasharray: "5 4",
+            connectNulls: true,
+          },
+        ]}
+      />,
+    );
+
+    const bars = container.querySelectorAll('[data-testid="period-bar"]');
+    expect(bars).toHaveLength(2);
+    expect(bars[0].getAttribute("fill")).toBe("#00aa55");
+    expect(bars[1].getAttribute("fill")).toBe("#dd3344");
+    expect(bars[1].getAttribute("aria-label")).toBe("Feb: -3.2%");
+    // Negative bar starts at y(0) and extends below positive bar's bottom
+    const posY = Number(bars[0].getAttribute("y"));
+    const posH = Number(bars[0].getAttribute("height"));
+    const negY = Number(bars[1].getAttribute("y"));
+    expect(negY).toBeCloseTo(posY + posH, 2);
+
+    const dashedPath = container.querySelector('path[stroke-dasharray="5 4"]');
+    expect(dashedPath).not.toBeNull();
+    unmount();
+  });
+
+  it("renders refAreas clipped to yDomain, connectNulls, and endLabel", () => {
+    const container = document.createElement("div");
+    const unmount = mount(
+      container,
+      <SvgChart
+        width={500}
+        height={220}
+        padRight={48}
+        xKey="date"
+        yDomain={[0, 10]}
+        data={[
+          { date: "D1", v: 2 },
+          { date: "D2", v: null },
+          { date: "D3", v: 7 },
+        ]}
+        refAreas={[
+          { y1: 0, y2: 4, fill: "#ff0000", opacity: 0.15 },
+          { y1: 8, y2: 20, fill: "#00ff00", opacity: 0.2 },
+          { y1: 12, y2: 15, fill: "#0000ff", opacity: 0.2 }, // fully outside yDomain -> omitted
+        ]}
+        series={[
+          {
+            kind: "line",
+            key: "v",
+            color: "#112233",
+            connectNulls: true,
+            endLabel: (row, i) => (i === 2 ? `${row.v}` : null),
+          },
+        ]}
+      />,
+    );
+
+    const svg = container.querySelector("svg")!;
+    // 2 visible refAreas (the 3rd is outside [0, 10])
+    const areaRects = [...svg.querySelectorAll("rect")].filter(
+      (r) => r.getAttribute("fill") === "#ff0000" || r.getAttribute("fill") === "#00ff00",
+    );
+    expect(areaRects).toHaveLength(2);
+    // connectNulls bridges D1 -> D3 into a single path
+    const linePaths = [...svg.querySelectorAll("path")].filter(
+      (p) => p.getAttribute("stroke") === "#112233",
+    );
+    expect(linePaths).toHaveLength(1);
+    // endLabel rendered for index 2
+    const texts = [...svg.querySelectorAll("text")].map((t) => t.textContent);
+    expect(texts).toContain("7");
+    unmount();
+  });
 });

@@ -4,7 +4,10 @@ export {
   type ChartSeries,
   type LineSeries,
   type RangeAreaSeries,
+  type RefArea,
   type RefLine,
   type StackedBarSeries,
   type SvgChartProps,
+  type XScaleMode,
 } from "./svg";
+export { layoutTreemap, type TreemapRect } from "./treemap";

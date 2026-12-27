@@ -5,7 +5,8 @@
   "description": "Zero-dependency, reactive SVG chart component for underreact",
   "exports": {
     ".": "./src/index.ts",
-    "./svg": "./src/svg.ts"
+    "./svg": "./src/svg.ts",
+    "./treemap": "./src/treemap.ts"
   },
   "scripts": {
     "typecheck": "tsc --noEmit",
