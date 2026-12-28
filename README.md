@@ -1,21 +1,20 @@
 # underreact-chart
 
-Zero-dependency, reactive SVG chart component for [`underreact`](https://github.com/roy2100/underreact).
+Zero-dependency, reactive SVG charting primitives (`SvgChart` and `layoutTreemap`) for [`underreact`](https://github.com/roy2100/underreact).
 
-- **Zero runtime dependencies** (only peer-depends on `underreact`).
-- **Fine-grained reactive**: accepts `MaybeReactive<T>` (`T | ReadonlySignal<T> | () => T`) for `data`, `series`, `refLines`, `height`, `xTicks`, `yDomain`, `yTicks`, and `showLegend` — updates in place without re-attaching `ResizeObserver`, and isolates pointer hover crosshair/tooltip updates from scale & path recomputation.
-- **Series types**: monotone or linear line/area series, range bands (`[min, max]` tuples), stacked bars, reference lines, legends, and pointer/touch crosshair tooltips.
-- **Source-distributed** directly as TypeScript (`exports` point to `./src/*.ts`).
+- **Zero runtime dependencies** (peer-depends only on `underreact`; TS-source-only).
+- **Fine-grained reactive `SvgChart`**: line/area, range bands, stacked bars, reference lines/areas, legends, click hooks, and crosshair tooltips.
+- **Pure `layoutTreemap`**: squarified treemap layout helper.
 
 ## Install
+
+Vendor `src/` into `src/vendor/underreact-chart/` (recommended — includes `AGENTS.md`; see [AGENTS.md](./AGENTS.md) for alias setup), or install from GitHub:
 
 ```bash
 pnpm add github:roy2100/underreact-chart#main
 ```
 
-Or vendor `src/svg.ts` directly into your project.
-
-## Usage
+## Quick Example
 
 ```tsx
 import { signal, type Context } from "underreact";
@@ -44,11 +43,11 @@ function TrendCard(_props: Record<string, never>, _ctx: Context) {
 }
 ```
 
-## Development
+## Development & Docs
 
 ```bash
 pnpm install
-pnpm run typecheck
-pnpm test
 pnpm run verify
 ```
+
+See [AGENTS.md](./AGENTS.md) for vendor integration and [src/AGENTS.md](./src/AGENTS.md) for the full API reference.
