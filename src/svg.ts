@@ -10,6 +10,7 @@ import { jsx, type JSX } from "underreact/jsx-runtime";
 
 export type ChartCurve = "monotone" | "linear";
 export type XScaleMode = "index" | "linear";
+export type YDomainBound = number | "auto" | "dataMin" | "dataMax";
 
 export interface LineSeries<T> {
   kind: "line";
@@ -78,12 +79,14 @@ export interface SvgChartProps<T extends Record<string, unknown>> {
   xDomain?: MaybeReactive<[number | "auto", number | "auto"] | undefined>;
   xTicks?: MaybeReactive<readonly (string | number)[] | undefined>;
   xFormatter?: (val: string) => string;
-  yDomain?: MaybeReactive<[number | "auto", number | "auto"] | undefined>;
+  yDomain?: MaybeReactive<[YDomainBound, YDomainBound] | undefined>;
   yTicks?: MaybeReactive<readonly number[] | undefined>;
   yFormatter?: (val: number) => string;
   yUnit?: string;
   yWidth?: number;
   padRight?: number;
+  padTop?: number;
+  padBottom?: number;
   series: MaybeReactive<readonly ChartSeries<T>[]>;
   refLines?: MaybeReactive<readonly RefLine[] | undefined>;
   refAreas?: MaybeReactive<readonly RefArea[] | undefined>;
@@ -355,11 +358,24 @@ export function SvgChart<T extends Record<string, unknown>>(
         : propYTicks[propYTicks.length - 1];
       yTicks = propYTicks;
     } else {
-      const rawMin = typeof yDomain?.[0] === "number" ? yDomain[0] : dataMin;
-      const rawMax = typeof yDomain?.[1] === "number" ? yDomain[1] : dataMax;
+      const d0 = yDomain?.[0];
+      const d1 = yDomain?.[1];
+      const resolveBound = (b: YDomainBound | undefined, fallback: number): number => {
+        if (typeof b === "number") return b;
+        if (b === "dataMin") return dataMin;
+        if (b === "dataMax") return dataMax;
+        return fallback;
+      };
+      const rawMin = resolveBound(d0, dataMin);
+      const rawMax = resolveBound(d1, dataMax);
       const scaled = computeNiceScale(rawMin, rawMax, 4);
-      yMin = typeof yDomain?.[0] === "number" ? yDomain[0] : scaled.min;
-      yMax = typeof yDomain?.[1] === "number" ? yDomain[1] : scaled.max;
+      yMin = d0 === undefined || d0 === "auto" ? scaled.min : rawMin;
+      yMax = d1 === undefined || d1 === "auto" ? scaled.max : rawMax;
+      if (yMin === yMax) {
+        const pad = Math.abs(yMin) * 0.1 || 1;
+        yMin -= pad;
+        yMax += pad;
+      }
       const filtered = scaled.ticks.filter((t) => t >= yMin - 1e-6 && t <= yMax + 1e-6);
       yTicks = filtered.length < 2 ? [yMin, yMax] : filtered;
     }
@@ -458,8 +474,8 @@ export function SvgChart<T extends Record<string, unknown>>(
   });
 
   const padRight = props.padRight ?? 24;
-  const padTop = 10;
-  const padBottom = 26;
+  const padTop = props.padTop ?? 10;
+  const padBottom = props.padBottom ?? 26;
 
   return jsx("div", {
     ref: attachObserver,

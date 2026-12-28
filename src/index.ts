@@ -9,5 +9,6 @@ export {
   type StackedBarSeries,
   type SvgChartProps,
   type XScaleMode,
+  type YDomainBound,
 } from "./svg";
 export { layoutTreemap, type TreemapRect } from "./treemap";

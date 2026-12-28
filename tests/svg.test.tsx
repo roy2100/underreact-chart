@@ -549,4 +549,58 @@ describe("underreact-chart (SvgChart)", () => {
     expect(texts).toContain("7");
     unmount();
   });
+
+  it("supports dataMin/dataMax yDomain and custom padTop/padBottom for sparklines", () => {
+    const el = document.createElement("div");
+    const unmount = mount(
+      el,
+      <SvgChart
+        data={[
+          { d: "1", v: 12.5 },
+          { d: "2", v: 18.7 },
+        ]}
+        xKey="d"
+        width={400}
+        height={64}
+        yDomain={["dataMin", "dataMax"]}
+        yWidth={0}
+        padRight={0}
+        padTop={2}
+        padBottom={2}
+        series={[{ kind: "line", key: "v", color: "#22c55e" }]}
+      />,
+    );
+
+    const path = el.querySelector('svg path[stroke="#22c55e"]');
+    expect(path).not.toBeNull();
+    // height=64, padTop=2, padBottom=2 -> y runs tightly from 62.00 (dataMin) to 2.00 (dataMax)
+    expect(path?.getAttribute("d")).toBe("M0.00,62.00L400.00,2.00");
+    unmount();
+  });
+
+  it("centers a flat series cleanly when yDomain is dataMin/dataMax", () => {
+    const el = document.createElement("div");
+    const unmount = mount(
+      el,
+      <SvgChart
+        data={[
+          { d: "1", v: 10 },
+          { d: "2", v: 10 },
+        ]}
+        xKey="d"
+        width={200}
+        height={64}
+        yDomain={["dataMin", "dataMax"]}
+        yWidth={0}
+        padRight={0}
+        padTop={2}
+        padBottom={2}
+        series={[{ kind: "line", key: "v", color: "#22c55e" }]}
+      />,
+    );
+
+    const path = el.querySelector('svg path[stroke="#22c55e"]');
+    expect(path?.getAttribute("d")).toBe("M0.00,32.00L200.00,32.00");
+    unmount();
+  });
 });
