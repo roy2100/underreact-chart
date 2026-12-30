@@ -129,6 +129,11 @@ function computeNiceScale(
   if (!Number.isFinite(minV) || !Number.isFinite(maxV)) {
     return { min: 0, max: 100, ticks: [0, 50, 100] };
   }
+  if (minV > maxV) {
+    const tmp = minV;
+    minV = maxV;
+    maxV = tmp;
+  }
   if (minV === maxV) {
     const pad = Math.abs(minV) * 0.1 || 1;
     minV -= pad;
@@ -252,7 +257,10 @@ export function SvgChart<T extends Record<string, unknown>>(
     return `${v}${props.yUnit ?? ""}`;
   };
 
+  const hasStaticWidth = typeof props.width === "number" && props.width > 0;
+
   const attachObserver = (el: HTMLDivElement) => {
+    if (hasStaticWidth) return;
     const measure = () => {
       const w = el.clientWidth;
       if (w > 0) widthSig.set(w);
@@ -285,7 +293,6 @@ export function SvgChart<T extends Record<string, unknown>>(
     const propYTicks = read(props.yTicks);
     const refLines = read(props.refLines);
     const refAreas = read(props.refAreas);
-    const showLegend = read(props.showLegend);
 
     const n = data.length;
     const barSeries = series.filter((s): s is StackedBarSeries<T> => s.kind === "bar");
@@ -336,7 +343,7 @@ export function SvgChart<T extends Record<string, unknown>>(
 
     if (refLines) {
       for (const rl of refLines) {
-        if (rl.extendDomain) {
+        if (rl.extendDomain && Number.isFinite(rl.y)) {
           if (rl.y < dataMin) dataMin = rl.y;
           if (rl.y > dataMax) dataMax = rl.y;
         }
@@ -366,11 +373,21 @@ export function SvgChart<T extends Record<string, unknown>>(
         if (b === "dataMax") return dataMax;
         return fallback;
       };
-      const rawMin = resolveBound(d0, dataMin);
-      const rawMax = resolveBound(d1, dataMax);
+      let rawMin = resolveBound(d0, dataMin);
+      let rawMax = resolveBound(d1, dataMax);
+      if (rawMin > rawMax) {
+        const tmp = rawMin;
+        rawMin = rawMax;
+        rawMax = tmp;
+      }
       const scaled = computeNiceScale(rawMin, rawMax, 4);
       yMin = d0 === undefined || d0 === "auto" ? scaled.min : rawMin;
       yMax = d1 === undefined || d1 === "auto" ? scaled.max : rawMax;
+      if (yMin > yMax) {
+        const tmp = yMin;
+        yMin = yMax;
+        yMax = tmp;
+      }
       if (yMin === yMax) {
         const pad = Math.abs(yMin) * 0.1 || 1;
         yMin -= pad;
@@ -432,23 +449,6 @@ export function SvgChart<T extends Record<string, unknown>>(
       }
     }
 
-    const legendItems = showLegend
-      ? series
-          .filter((s) => s.legend !== false)
-          .map((s) => ({
-            label: s.name ?? s.key,
-            color:
-              s.kind === "bar"
-                ? typeof s.fill === "function"
-                  ? (n > 0 ? s.fill(data[0], 0) : tickColor)
-                  : s.fill
-                : s.kind === "range"
-                  ? s.colorHex
-                  : s.color,
-            isBand: s.kind === "range",
-          }))
-      : [];
-
     return {
       data,
       n,
@@ -469,8 +469,29 @@ export function SvgChart<T extends Record<string, unknown>>(
       linearXTicks,
       refLines,
       refAreas,
-      legendItems,
     };
+  });
+
+  // Decoupled from chartState so toggling showLegend never recreates the <svg>.
+  const legendItems = computed(() => {
+    if (!read(props.showLegend)) return [];
+    const series = read(props.series);
+    const data = read(props.data);
+    const n = data.length;
+    return series
+      .filter((s) => s.legend !== false)
+      .map((s) => ({
+        label: s.name ?? s.key,
+        color:
+          s.kind === "bar"
+            ? typeof s.fill === "function"
+              ? (n > 0 ? s.fill(data[0], 0) : tickColor)
+              : s.fill
+            : s.kind === "range"
+              ? s.colorHex
+              : s.color,
+        isBand: s.kind === "range",
+      }));
   });
 
   const padRight = props.padRight ?? 24;
@@ -543,7 +564,8 @@ export function SvgChart<T extends Record<string, unknown>>(
         ): number | null => {
           if (n === 0) return null;
           const rect = svgEl.getBoundingClientRect();
-          const mx = clientX - rect.left;
+          const scaleX = rect.width > 0 ? w / rect.width : 1;
+          const mx = (clientX - rect.left) * scaleX;
           if (mx < padLeft - 8 || mx > padLeft + plotW + 8) {
             return null;
           }
@@ -679,6 +701,7 @@ export function SvgChart<T extends Record<string, unknown>>(
                   });
                 })
             : tickIndices.map((i) => {
+                if (xScale === "linear" && xNums[i] == null) return null;
                 const label = props.xFormatter ? props.xFormatter(xVals[i]) : xVals[i];
                 return jsx("text", {
                   x: xAt(i),
@@ -733,6 +756,11 @@ export function SvgChart<T extends Record<string, unknown>>(
           const topPts: (Pt | null)[] = [];
           const botPts: (Pt | null)[] = [];
           for (let i = 0; i < n; i += 1) {
+            if (xScale === "linear" && xNums[i] == null) {
+              botPts.push(null);
+              topPts.push(null);
+              continue;
+            }
             const rng = data[i][s.key];
             if (
               Array.isArray(rng) &&
@@ -779,6 +807,7 @@ export function SvgChart<T extends Record<string, unknown>>(
 
         const barNodes = isBarChart
           ? data.map((row, i) => {
+              if (xScale === "linear" && xNums[i] == null) return null;
               const cx = xAt(i);
               let posAcc = 0;
               let negAcc = 0;
@@ -818,7 +847,9 @@ export function SvgChart<T extends Record<string, unknown>>(
           : null;
 
         const refLineNodes = refLines?.map((rl) => {
-          if (rl.y < yMin - ySpan * 0.1 || rl.y > yMax + ySpan * 0.1) return null;
+          if (!Number.isFinite(rl.y) || rl.y < yMin - ySpan * 0.1 || rl.y > yMax + ySpan * 0.1) {
+            return null;
+          }
           const y = yAt(rl.y);
           return jsx("g", {
             children: [
@@ -849,6 +880,7 @@ export function SvgChart<T extends Record<string, unknown>>(
         const lineNodes = series.map((s, si) => {
           if (s.kind !== "line") return null;
           const pts: (Pt | null)[] = data.map((row, i) => {
+            if (xScale === "linear" && xNums[i] == null) return null;
             const v = numVal(row[s.key]);
             return v == null ? null : { x: xAt(i), y: yAt(v) };
           });
@@ -939,6 +971,7 @@ export function SvgChart<T extends Record<string, unknown>>(
               onTouchStart: onTouch,
               onTouchMove: onTouch,
               onTouchEnd: () => hoverIdx.set(null),
+              onTouchCancel: () => hoverIdx.set(null),
               onClick: onSvgClick,
               children: [
                 jsx("defs", { children: defsChildren }),
@@ -1010,8 +1043,8 @@ export function SvgChart<T extends Record<string, unknown>>(
         });
       },
       () => {
-        const legendItems = chartState.get().legendItems;
-        if (legendItems.length === 0) return null;
+        const items = legendItems.get();
+        if (items.length === 0) return null;
         return jsx("div", {
           style: {
             display: "flex",
@@ -1022,7 +1055,7 @@ export function SvgChart<T extends Record<string, unknown>>(
             color: legendColor,
             flexWrap: "wrap",
           },
-          children: legendItems.map((item) =>
+          children: items.map((item) =>
             jsx("span", {
               style: { display: "inline-flex", alignItems: "center", gap: "6px" },
               children: [

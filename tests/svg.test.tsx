@@ -603,4 +603,147 @@ describe("underreact-chart (SvgChart)", () => {
     expect(path?.getAttribute("d")).toBe("M0.00,32.00L200.00,32.00");
     unmount();
   });
+
+  it("clears hover state on touchcancel", () => {
+    const el = document.createElement("div");
+    const unmount = mount(
+      el,
+      <SvgChart
+        data={[
+          { d: "D1", v: 10 },
+          { d: "D2", v: 20 },
+        ]}
+        xKey="d"
+        width={400}
+        height={200}
+        series={[{ kind: "line", key: "v", color: "#3b82f6" }]}
+        renderTooltip={(row) => <span class="tip">{row.d}</span>}
+      />,
+    );
+
+    const svg = el.querySelector("svg")!;
+    svg.getBoundingClientRect = () =>
+      ({ left: 0, top: 0, width: 400, height: 200, right: 400, bottom: 200, x: 0, y: 0, toJSON() {} }) as DOMRect;
+
+    const startEvt = new Event("touchstart", { bubbles: true }) as unknown as TouchEvent;
+    Object.defineProperty(startEvt, "touches", { value: [{ clientX: 200 }] });
+    svg.dispatchEvent(startEvt);
+    expect(el.querySelector(".tip")).not.toBeNull();
+
+    svg.dispatchEvent(new Event("touchcancel", { bubbles: true }));
+    expect(el.querySelector(".tip")).toBeNull();
+    unmount();
+  });
+
+  it("maps pointer coordinates accurately when SVG is CSS-scaled", () => {
+    const clicked: string[] = [];
+    const el = document.createElement("div");
+    const unmount = mount(
+      el,
+      <SvgChart
+        data={[
+          { d: "D1", v: 10 },
+          { d: "D2", v: 20 },
+          { d: "D3", v: 30 },
+        ]}
+        xKey="d"
+        width={600}
+        height={200}
+        yWidth={40}
+        padRight={20}
+        series={[{ kind: "line", key: "v", color: "#3b82f6" }]}
+        onClick={(row) => clicked.push(row.d)}
+      />,
+    );
+
+    const svg = el.querySelector("svg")!;
+    // Rendered at half CSS width (300px vs 600 viewBox units)
+    svg.getBoundingClientRect = () =>
+      ({ left: 10, top: 0, width: 300, height: 100, right: 310, bottom: 100, x: 10, y: 0, toJSON() {} }) as DOMRect;
+
+    // Right edge of plot in viewBox is x=580 -> CSS offset 290 -> clientX=300
+    svg.dispatchEvent(new MouseEvent("click", { bubbles: true, clientX: 300 }));
+    expect(clicked).toEqual(["D3"]);
+    unmount();
+  });
+
+  it("skips rows with invalid X values in linear xScale mode", () => {
+    const el = document.createElement("div");
+    const unmount = mount(
+      el,
+      <SvgChart
+        data={[
+          { x: 0, v: 10 },
+          { x: Number.NaN, v: 99 },
+          { x: 10, v: 20 },
+        ]}
+        xKey="x"
+        xScale="linear"
+        width={400}
+        height={200}
+        series={[{ kind: "line", key: "v", color: "#10b981", dot: true }]}
+      />,
+    );
+
+    // Invalid middle row splits the line into two single-point segments (no path) and renders only 2 dots
+    const dots = el.querySelectorAll('svg circle[fill="#10b981"]');
+    expect(dots).toHaveLength(2);
+    unmount();
+  });
+
+  it("ignores non-finite refLines and normalizes inverted yDomain bounds", () => {
+    const el = document.createElement("div");
+    const unmount = mount(
+      el,
+      <SvgChart
+        data={[
+          { d: "D1", v: 10 },
+          { d: "D2", v: 20 },
+        ]}
+        xKey="d"
+        width={400}
+        height={200}
+        yDomain={[100, "auto"]}
+        refLines={[{ y: Number.POSITIVE_INFINITY, stroke: "#ef4444", extendDomain: true }]}
+        series={[{ kind: "line", key: "v", color: "#3b82f6" }]}
+      />,
+    );
+
+    const svg = el.querySelector("svg")!;
+    // Non-finite refLine must not render
+    expect(svg.querySelector('line[stroke="#ef4444"]')).toBeNull();
+    // Inverted yDomain [100, auto] normalized so at least 2 finite grid ticks render
+    const yTicks = [...svg.querySelectorAll('text[text-anchor="end"]')].map((t) => Number(t.textContent));
+    expect(yTicks.length).toBeGreaterThanOrEqual(2);
+    expect(yTicks.every((n) => Number.isFinite(n))).toBe(true);
+    unmount();
+  });
+
+  it("toggling showLegend does not recreate the <svg> element", () => {
+    const showLegend = signal(false);
+    const el = document.createElement("div");
+    const unmount = mount(
+      el,
+      <SvgChart
+        data={[
+          { d: "D1", v: 10 },
+          { d: "D2", v: 20 },
+        ]}
+        xKey="d"
+        width={400}
+        height={200}
+        showLegend={showLegend}
+        series={[{ kind: "line", key: "v", name: "Metric", color: "#3b82f6" }]}
+      />,
+    );
+
+    const svgBefore = el.querySelector("svg");
+    expect(svgBefore).not.toBeNull();
+    expect(el.textContent).not.toContain("Metric");
+
+    showLegend.set(true);
+    expect(el.querySelector("svg")).toBe(svgBefore);
+    expect(el.textContent).toContain("Metric");
+    unmount();
+  });
 });
