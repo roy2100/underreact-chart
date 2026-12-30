@@ -18,7 +18,7 @@
     "@types/node": "^26.6.12",
     "happy-dom": "^21.0.4",
     "typescript": "^5.9.3",
-    "underreact": "github:roy2100/underreact#v1.3.1",
+    "underreact": "github:roy2100/underreact#v1.5.0",
     "vitest": "^5.1.2"
   }
 }

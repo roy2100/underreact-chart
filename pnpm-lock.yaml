@@ -18,8 +18,8 @@ importers:
         specifier: ^5.9.3
         version: 5.9.3
       underreact:
-        specifier: github:roy2100/underreact#v1.3.1
-        version: https://codeload.github.com/roy2100/underreact/tar.gz/ca5b61dca5ebf9dae921ae6c350f7608234dec7f
+        specifier: github:roy2100/underreact#v1.5.0
+        version: https://codeload.github.com/roy2100/underreact/tar.gz/83063efda8985887ffa2afa659bb0392cb39ee45
       vitest:
         specifier: ^5.1.2
         version: 5.1.2(@types/node@26.6.12)(happy-dom@21.0.4)(vite@8.4.6(@types/node@26.6.12))
@@ -355,9 +355,9 @@ packages:
     engines: {node: '>=14.17'}
     hasBin: true
 
-  underreact@https://codeload.github.com/roy2100/underreact/tar.gz/ca5b61dca5ebf9dae921ae6c350f7608234dec7f:
-    resolution: {gitHosted: true, integrity: sha512-NfZj60pmDrRN18RhlUTZ71W9crmMlQLhNFhASbkiBerOa7vr2WMX64u2xWTaJv/Unjqv4y9p8iXNWcwVnwfmKw==, tarball: https://codeload.github.com/roy2100/underreact/tar.gz/ca5b61dca5ebf9dae921ae6c350f7608234dec7f}
-    version: 1.3.1
+  underreact@https://codeload.github.com/roy2100/underreact/tar.gz/83063efda8985887ffa2afa659bb0392cb39ee45:
+    resolution: {gitHosted: true, integrity: sha512-O3L/kKmFrEVJlZdS+thSrJPJLy8u2kM2NEfEp3y1L9VF8mdaQ7AH6c+naouL8XsZGS1jpKcoIYpu9baq8n7P/w==, tarball: https://codeload.github.com/roy2100/underreact/tar.gz/83063efda8985887ffa2afa659bb0392cb39ee45}
+    version: 1.5.0
 
   undici-types@8.9.0:
     resolution: {integrity: sha512-KTDyRTYX8sWmKXAikPHHSyc63CRPETMctyjKFupcC6OBLXT3xsN0e9aF7m+mIXutFWpUXuedtowG7iLOzp0kQg==}
@@ -709,7 +709,7 @@ snapshots:
 
   typescript@5.9.3: {}
 
-  underreact@https://codeload.github.com/roy2100/underreact/tar.gz/ca5b61dca5ebf9dae921ae6c350f7608234dec7f: {}
+  underreact@https://codeload.github.com/roy2100/underreact/tar.gz/83063efda8985887ffa2afa659bb0392cb39ee45: {}
 
   undici-types@8.9.0: {}
 
